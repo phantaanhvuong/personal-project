@@ -19,4 +19,7 @@ public class MessageDTO {
 
     private String fileUrl;
     private String fileName;
+    private String fileType;
+
+
 }

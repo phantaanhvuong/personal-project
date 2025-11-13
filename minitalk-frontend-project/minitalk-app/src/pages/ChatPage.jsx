@@ -258,6 +258,7 @@ export default function ChatPage() {
 
     // 🟢 Gửi tin nhắn (có hoặc không có file)
     const sendMessage = async () => {
+        // Nếu không có text và không có ảnh -> bỏ qua
         if ((!text.trim() && selectedFiles.length === 0) || !selectedUser) return;
 
         try {
@@ -267,34 +268,39 @@ export default function ChatPage() {
             if (text.trim()) formData.append("content", text.trim());
             if (replyingTo?.id) formData.append("replyToId", replyingTo.id);
 
-            // Gửi file đầu tiên để khớp với BE hiện tại:
-            if (selectedFiles.length > 0) {
-                formData.append("file", selectedFiles[0].file);
-            }
+            // ✅ Gửi tất cả ảnh (multi-upload)
+            selectedFiles.forEach((fileData) => {
+                formData.append("files", fileData.file);
+            });
 
+            // Gửi request đến backend
             const res = await api.post("/messages/send", formData, {
                 headers: { "Content-Type": "multipart/form-data" },
             });
 
-            const newMessage = res.data;
+            // ✅ Backend trả về có thể là 1 tin hoặc nhiều tin
+            const newMessages = Array.isArray(res.data) ? res.data : [res.data];
 
+            // ✅ Thêm tất cả tin nhắn mới vào hội thoại hiện tại
             setConversations((prev) => {
                 const updated = structuredClone(prev);
-                if (!updated[selectedUser.username])
-                    updated[selectedUser.username] = [];
-                updated[selectedUser.username].push(newMessage);
+                if (!updated[selectedUser.username]) updated[selectedUser.username] = [];
+                updated[selectedUser.username].push(...newMessages);
                 return updated;
             });
 
-            // reset
+            // Reset input và preview
             setText("");
             setReplyingTo(null);
             setSelectedFiles([]);
+
+            // Cuộn xuống cuối danh sách tin nhắn
             messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
         } catch (err) {
             console.error("Send message failed", err);
         }
     };
+
 
     // 🟢 Thu hồi tin nhắn
     const recallMessage = async (id) => {
@@ -478,12 +484,8 @@ export default function ChatPage() {
                                                         ? "bg-blue-500 text-white rounded-br-none"
                                                         : "bg-gray-200 text-gray-800 rounded-bl-none"
                                                 }
-                                                        ${
-                                                    // Nếu chỉ có ảnh, loại bỏ padding và bo góc
-                                                    isImageOnly
-                                                        ? 'p-0 !rounded-xl overflow-hidden'
-                                                        : 'px-3 py-2 rounded-2xl'
-                                                }`}
+                                                        ${isImageOnly ? 'p-0 !rounded-xl overflow-visible' : 'px-3 py-2 rounded-2xl'}`}
+
                                             >
                                                 {/* Tin nhắn trả lời */}
                                                 {m.replyTo && !m.recalled && (

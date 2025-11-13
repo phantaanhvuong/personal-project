@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.security.Principal;
+import java.util.ArrayList;
 import java.util.List;
 
 @CrossOrigin(origins = "http://localhost:5173")
@@ -40,6 +41,7 @@ public class MessageController {
         }
         dto.setFileUrl(msg.getFileUrl());
         dto.setFileName(msg.getFileName());
+        dto.setFileType(msg.getFileType());
         return dto;
     }
 
@@ -78,16 +80,37 @@ public class MessageController {
             @RequestParam("receiverId") Long receiverId,
             @RequestParam(value = "content", required = false) String content,
             @RequestParam(value = "replyToId", required = false) Long replyToId,
-            @RequestPart(value = "file", required = false) MultipartFile file
+            @RequestParam(value = "files", required = false) MultipartFile[] files
     ) {
         try {
-            Message saved = messageService.saveMessageByIdWithFile(senderId, receiverId, content, replyToId, file);
-            MessageDTO response = toDTO(saved);
+            List<MessageDTO> result = new ArrayList<>();
 
-            messagingTemplate.convertAndSendToUser(saved.getReceiver().getUsername(), "/queue/messages", response);
-            messagingTemplate.convertAndSendToUser(saved.getSender().getUsername(), "/queue/messages", response);
+            // ✅ Nếu có nội dung text -> lưu tin nhắn text
+            if (content != null && !content.isBlank()) {
+                Message textMsg = messageService.saveMessageById(senderId, receiverId, content, replyToId);
+                MessageDTO textDto = toDTO(textMsg);
 
-            return ResponseEntity.ok(response);
+                messagingTemplate.convertAndSendToUser(textMsg.getReceiver().getUsername(), "/queue/messages", textDto);
+                messagingTemplate.convertAndSendToUser(textMsg.getSender().getUsername(), "/queue/messages", textDto);
+
+                result.add(textDto);
+            }
+
+            // ✅ Nếu có nhiều file -> gửi từng file như tin riêng
+            if (files != null && files.length > 0) {
+                for (MultipartFile file : files) {
+                    Message fileMsg = messageService.saveMessageByIdWithFile(senderId, receiverId, null, replyToId, file);
+                    MessageDTO fileDto = toDTO(fileMsg);
+
+                    messagingTemplate.convertAndSendToUser(fileMsg.getReceiver().getUsername(), "/queue/messages", fileDto);
+                    messagingTemplate.convertAndSendToUser(fileMsg.getSender().getUsername(), "/queue/messages", fileDto);
+
+                    result.add(fileDto);
+                }
+            }
+
+            return ResponseEntity.ok(result);
+
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.internalServerError().body("Error: " + e.getMessage());
